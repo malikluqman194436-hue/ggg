@@ -211,6 +211,7 @@ data class TunnelSpec(
   val portalY: Float? = null,
   val spawnX: Float? = null,
   val spawnY: Float? = null,
+  val spawnDirection: Direction = Direction.DOWN,
 )
 
 data class LevelDefinition(
@@ -309,6 +310,7 @@ data class TunnelState(
   val portalY: Float? = null,
   val spawnX: Float? = null,
   val spawnY: Float? = null,
+  val spawnDirection: Direction = Direction.DOWN,
 )
 
 enum class SlotKind {
@@ -466,4 +468,6 @@ data class GameUiState(
   val vipHelicopter: VipHelicopterState? = null,
   val showNotEnoughCoinsBanner: Boolean = false,
   val notEnoughCoinsEventId: Long = 0L,
+  val showHardIntroOverlay: Boolean = false,
+  val hardIntroEventId: Long = 0L,
 )

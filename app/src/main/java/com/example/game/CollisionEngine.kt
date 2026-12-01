@@ -129,11 +129,12 @@ object CollisionEngine {
     val activeIndoorTunnelBoxes =
       tunnels.mapNotNull { t ->
         if (t.portalX != null && t.portalY != null && t.queue.isNotEmpty()) {
+          val isHoriz = t.spawnDirection == Direction.LEFT || t.spawnDirection == Direction.RIGHT
           OrientedBox(
             cx = t.portalX,
             cy = t.portalY,
-            halfL = 0.65f,
-            halfW = 0.55f,
+            halfL = if (isHoriz) 0.55f else 0.65f,
+            halfW = if (isHoriz) 0.65f else 0.55f,
             cosA = 1f,
             sinA = 0f,
           )

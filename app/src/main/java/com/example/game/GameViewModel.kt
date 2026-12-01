@@ -47,6 +47,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   private var loseGraceTimer = 0f
   private var statusBannerTimer = 0f
   private var notEnoughCoinsJob: Job? = null
+  private var hardIntroJob: Job? = null
   private var introRingFillComplete = false
   private var introElapsedSec = 0f
   private var introCommonSlideDist = 0f
@@ -114,12 +115,31 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun saveMidLevelProgressIfActive() {
-    val json = buildCurrentSnapshotJson() ?: return
-    if (json == cachedSnapshotJson) return
+    val currentLvl = _uiState.value.levelNumber.coerceAtLeast(1)
+    if (_progress.value.currentLevel != currentLvl) {
+      _progress.value = _progress.value.copy(currentLevel = currentLvl)
+    }
+    val json = buildCurrentSnapshotJson()
+    if (json != null && json == cachedSnapshotJson) {
+      launchProgressWrite {
+        prefsRepo.saveCurrentLevel(currentLvl)
+      }
+      return
+    }
     cachedSnapshotJson = json
     launchProgressWrite {
-      prefsRepo.saveActiveLevelSnapshot(json)
+      prefsRepo.saveCurrentLevelAndSnapshot(currentLvl, json)
     }
+  }
+
+  fun onNavigateHomeFromGame() {
+    val currentLvl = _uiState.value.levelNumber.coerceAtLeast(1)
+    _progress.value = _progress.value.copy(currentLevel = currentLvl)
+    saveMidLevelProgressIfActive()
+    if (_uiState.value.outcome == GameOutcome.PAUSED) {
+      _uiState.update { it.copy(outcome = GameOutcome.PLAYING) }
+    }
+    soundEngine.stopHelicopterSound()
   }
 
   private fun clearMidLevelProgress() {
@@ -276,13 +296,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     levelNumber: Int = _progress.value.currentLevel,
     clearSavedSnapshot: Boolean = true,
   ) {
+    val safeLevel = levelNumber.coerceAtLeast(1)
+    if (_progress.value.currentLevel != safeLevel) {
+      _progress.value = _progress.value.copy(currentLevel = safeLevel)
+      launchProgressWrite {
+        prefsRepo.saveCurrentLevel(safeLevel)
+      }
+    }
     hasStartedAnyLevel = true
     if (clearSavedSnapshot) {
       clearMidLevelProgress()
     } else {
       hasPlayerActedInCurrentLevel = false
     }
-    val levelDef = LevelRepository.getLevel(levelNumber)
+    val levelDef = LevelRepository.getLevel(safeLevel)
     val targetShape = trackShapeForLevel(levelDef.levelNumber)
     laneGeometry =
       LaneGeometry(
@@ -302,6 +329,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     loseGraceTimer = 0f
     statusBannerTimer = 0f
     notEnoughCoinsJob?.cancel()
+    hardIntroJob?.cancel()
     introElapsedSec = 0f
     introRingFillComplete = false
     armFeedLatched = false
@@ -334,6 +362,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           portalY = t.portalY,
           spawnX = t.spawnX,
           spawnY = t.spawnY,
+          spawnDirection = t.spawnDirection,
         )
       }
 
@@ -365,6 +394,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         null
       }
 
+    val isHardIntroLevel = levelDef.levelNumber == 8 || levelDef.levelNumber == 11
     val p = _progress.value
     _uiState.update { prev ->
       GameUiState(
@@ -407,7 +437,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         isVipSelectionActive = false,
         vipHelicopter = null,
         showNotEnoughCoinsBanner = false,
+        notEnoughCoinsEventId = prev.notEnoughCoinsEventId,
+        showHardIntroOverlay = isHardIntroLevel,
+        hardIntroEventId = if (isHardIntroLevel) prev.hardIntroEventId + 1L else prev.hardIntroEventId,
       )
+    }
+    if (isHardIntroLevel) {
+      hardIntroJob =
+        viewModelScope.launch {
+          delay(2700L)
+          _uiState.update { it.copy(showHardIntroOverlay = false) }
+        }
     }
   }
 
@@ -859,6 +899,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             gridRows = state.gridRows,
             isOrthographicLot = state.isOrthographicLot,
             vehicle = dv,
+            useWinterSlotLayout = (state.levelNumber == 11 || state.levelNumber == 12),
           )
         pathsById[dv.id] = path
         updatedSamples[dv.id] = path.sampleAtFraction(exitEase(dv.animProgress))
@@ -1123,9 +1164,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       val blocked = lotBlockers.any { CollisionEngine.overlaps(box, CollisionEngine.boxForVehicle(it)) }
       if (!blocked) {
         val startX =
-          tunnel.portalX
-            ?: if (tunnel.side == TunnelSide.LEFT) -1.0f else state.gridCols + 1.0f
-        val startY = if (tunnel.portalY != null) tunnel.portalY - 0.18f else spawnTargetY
+          if (tunnel.portalX != null) tunnel.portalX - tunnel.spawnDirection.dx * 0.18f
+          else if (tunnel.side == TunnelSide.LEFT) -1.0f else state.gridCols + 1.0f
+        val startY =
+          if (tunnel.portalY != null) tunnel.portalY - tunnel.spawnDirection.dy * 0.18f
+          else spawnTargetY
         val spawnedVehicle =
           dummy.copy(
             id = nextEntityId++,
@@ -2912,9 +2955,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   private fun restoreFromSnapshot(snapshot: ActiveLevelSnapshot) {
+    val safeLevel = snapshot.levelNumber.coerceAtLeast(1)
+    if (_progress.value.currentLevel != safeLevel) {
+      _progress.value = _progress.value.copy(currentLevel = safeLevel)
+      launchProgressWrite {
+        prefsRepo.saveCurrentLevel(safeLevel)
+      }
+    }
+    hardIntroJob?.cancel()
     hasStartedAnyLevel = true
     hasPlayerActedInCurrentLevel = true
-    val levelDef = LevelRepository.getLevel(snapshot.levelNumber)
+    val levelDef = LevelRepository.getLevel(safeLevel)
     val targetShape = trackShapeForLevel(levelDef.levelNumber)
     laneGeometry =
       LaneGeometry(
@@ -3011,6 +3062,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val targetLevel = level.coerceAtLeast(1)
     if (playClickSound) {
       soundEngine.playClick()
+    }
+    _progress.value = _progress.value.copy(currentLevel = targetLevel)
+    launchProgressWrite {
+      prefsRepo.saveCurrentLevelAndSnapshot(targetLevel, null)
     }
     startLevel(targetLevel, clearSavedSnapshot = true)
     _uiState.update { state ->
@@ -3360,8 +3415,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update { it.copy(shopNotice = "+$amount coins added!") }
   }
 
-  private fun slotNormalizedX(slotIndex: Int, @Suppress("UNUSED_PARAMETER") totalSlots: Int): Float {
-    val centers = floatArrayOf(0.1280f, 0.2370f, 0.3360f, 0.4350f, 0.5340f, 0.6340f, 0.7360f, 0.8400f)
+  private fun slotNormalizedX(
+    slotIndex: Int,
+    @Suppress("UNUSED_PARAMETER") totalSlots: Int,
+    isWinter: Boolean = (_uiState.value.levelNumber == 11 || _uiState.value.levelNumber == 12),
+  ): Float {
+    val centers = if (isWinter) EXIT_SLOT_CENTERS_X_NORM_WINTER else EXIT_SLOT_CENTERS_X_NORM
     return if (slotIndex in centers.indices) centers[slotIndex]
     else (0.1280f + slotIndex * 0.1010f).coerceIn(0.08f, 0.92f)
   }
@@ -3373,10 +3432,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     gridRows: Int,
     isOrthographicLot: Boolean = false,
   ): Pair<Float, Float> {
+    val isWinter = (_uiState.value.levelNumber == 11 || _uiState.value.levelNumber == 12)
     val w = laneGeometry.widthDp.coerceAtLeast(320f)
     val h = laneGeometry.heightDp.coerceAtLeast(600f)
-    val lotTop = h * 0.452f
-    val lotH = h * 0.455f
+    val lotTop = h * (if (isWinter) 0.448f else 0.452f)
+    val lotH = h * (if (isWinter) 0.465f else 0.455f)
     val du = gx - gridCols * 0.5f
     val dv = gy - gridRows * 0.5f
     if (isOrthographicLot) {
@@ -3386,6 +3446,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         when {
           gridCols == 14 && gridRows == 16 -> 0.91f
           gridCols == 13 && gridRows == 14 -> 0.91f
+          gridCols == 12 && gridRows == 14 -> 0.91f
+          gridCols == 12 && gridRows == 13 && isWinter -> 0.855f
           gridCols == 12 && gridRows == 13 -> 0.86f
           else -> 0.80f
         }
@@ -3393,19 +3455,29 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         when {
           gridCols == 14 && gridRows == 16 -> 0.965f
           gridCols == 13 && gridRows == 14 -> 0.975f
+          gridCols == 12 && gridRows == 14 -> 0.975f
+          gridCols == 12 && gridRows == 13 && isWinter -> 0.910f
           gridCols == 12 && gridRows == 13 -> 0.88f
           else -> 0.84f
         }
       val cellByW = (w * fillW) / spanX
       val cellByH = (lotH * fillH) / spanY
       val cellDp = min(cellByW, cellByH).coerceIn(14f, 44f)
-      val centerX = w * (if (gridCols == 14 && gridRows == 16) 0.493f else 0.495f)
+      val centerX =
+        w *
+          when {
+            gridCols == 14 && gridRows == 16 -> 0.493f
+            gridCols == 12 && gridRows == 13 && isWinter -> 0.500f
+            else -> 0.495f
+          }
       val centerY =
         lotTop +
           lotH *
           when {
             gridCols == 14 && gridRows == 16 -> 0.484f
             gridCols == 13 && gridRows == 14 -> 0.478f
+            gridCols == 12 && gridRows == 14 -> 0.495f
+            gridCols == 12 && gridRows == 13 && isWinter -> 0.480f
             else -> 0.515f
           }
       val sx = centerX + du * cellDp

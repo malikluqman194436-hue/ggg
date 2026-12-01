@@ -305,6 +305,7 @@ object ActiveLevelSnapshotCodec {
       if (t.portalY != null) tObj.put("portalY", t.portalY.toDouble())
       if (t.spawnX != null) tObj.put("spawnX", t.spawnX.toDouble())
       if (t.spawnY != null) tObj.put("spawnY", t.spawnY.toDouble())
+      tObj.put("spawnDirection", t.spawnDirection.name)
       val qArr = JSONArray()
       for (q in t.queue) {
         val qObj = JSONObject()
@@ -444,6 +445,7 @@ object ActiveLevelSnapshotCodec {
             portalY = portalY,
             spawnX = if (tObj.has("spawnX")) tObj.getDouble("spawnX").toFloat() else null,
             spawnY = if (tObj.has("spawnY")) tObj.getDouble("spawnY").toFloat() else null,
+            spawnDirection = if (tObj.has("spawnDirection")) Direction.valueOf(tObj.getString("spawnDirection")) else Direction.DOWN,
           )
         )
       }

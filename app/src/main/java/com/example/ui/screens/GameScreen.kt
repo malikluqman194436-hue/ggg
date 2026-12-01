@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -71,6 +73,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -85,6 +88,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -249,16 +253,25 @@ fun GameScreen(
   ) {
     val screenH = maxHeight
 
+    val trackShape = trackShapeForLevel(uiState.levelNumber)
+
     // 1. Clean full-bleed gameplay background (sky + clouds, green park strip, waiting bays, curbs & corner bushes)
     Image(
-      painter = painterResource(id = R.drawable.game_play_bg_clean),
+      painter =
+        painterResource(
+          id =
+            if (trackShape == TrackLoopShape.LEVEL11_CREAM_OVAL || trackShape == TrackLoopShape.LEVEL12_CREAM_EYE) {
+              R.drawable.game_play_bg_level11
+            } else {
+              R.drawable.game_play_bg_clean
+            },
+        ),
       contentDescription = null,
       contentScale = ContentScale.FillBounds,
       modifier = Modifier.fillMaxSize(),
     )
 
-    // 2. Glossy navy road loop & entry arms (Level 1 = oval, Level 4 = heart loop, Level 5 = boot loop, Level 2/3/6+ = rounded-oval)
-    val trackShape = trackShapeForLevel(uiState.levelNumber)
+    // 2. Glossy navy road loop & entry arms (Level 1 = oval, Level 4 = heart loop, Level 5 = boot loop, Level 11 = cream oval, Level 12 = cream eye, Level 2/3/6+ = rounded-oval)
     val roadBoxHeightFraction =
       when (trackShape) {
         TrackLoopShape.LEVEL1_OVAL -> 0.319f
@@ -267,6 +280,8 @@ fun GameScreen(
         TrackLoopShape.LEVEL5_BOOT_LOOP -> 0.324f
         TrackLoopShape.LEVEL7_EYE_LOOP -> 0.326f
         TrackLoopShape.LEVEL8_TRIANGLE_LOOP -> 0.326f
+        TrackLoopShape.LEVEL11_CREAM_OVAL -> 0.3607f
+        TrackLoopShape.LEVEL12_CREAM_EYE -> 0.3607f
       }
     val roadDrawableId =
       when (trackShape) {
@@ -274,8 +289,10 @@ fun GameScreen(
         TrackLoopShape.LEVEL2_ROUNDED_OVAL -> R.drawable.game_rounded_road_loop_level2
         TrackLoopShape.LEVEL4_HEART_LOOP -> R.drawable.game_road_loop_level4
         TrackLoopShape.LEVEL5_BOOT_LOOP -> R.drawable.game_road_loop_level5
-        TrackLoopShape.LEVEL7_EYE_LOOP -> R.drawable.game_rounded_road_loop_level2
+        TrackLoopShape.LEVEL7_EYE_LOOP -> R.drawable.game_road_loop_level7
         TrackLoopShape.LEVEL8_TRIANGLE_LOOP -> R.drawable.game_road_loop_level8
+        TrackLoopShape.LEVEL11_CREAM_OVAL -> R.drawable.game_road_loop_level11
+        TrackLoopShape.LEVEL12_CREAM_EYE -> R.drawable.game_road_loop_level12
       }
     Box(
       modifier =
@@ -315,12 +332,14 @@ fun GameScreen(
     )
 
     // 3. Waiting bays + Middle Parking Lot (3D isometric buses + tutorial hand) + driving/particles overlay
+    val isWinterLevel = uiState.levelNumber == 11 || uiState.levelNumber == 12
     WaitingSlotsRow(
       slots = uiState.slots,
       vehicles = uiState.vehicles,
       jumpingPassengers = uiState.jumpingPassengers,
       isVipSelectionActive = uiState.isVipSelectionActive,
       onSlotTap = { slotIdx -> viewModel.onSlotTapped(slotIdx) },
+      useWinterSlotLayout = isWinterLevel,
       modifier = Modifier.fillMaxSize(),
     )
 
@@ -334,12 +353,13 @@ fun GameScreen(
       isOrthographicLot = uiState.isOrthographicLot,
       isVipSelectionActive = uiState.isVipSelectionActive,
       uprightMysteryGlyph = uiState.uprightMysteryGlyph,
+      useWinterSlotLayout = isWinterLevel,
       modifier =
         Modifier
           .align(Alignment.TopCenter)
-          .padding(top = screenH * 0.452f)
+          .padding(top = screenH * (if (isWinterLevel) 0.448f else 0.452f))
           .fillMaxWidth()
-          .height(screenH * 0.455f),
+          .height(screenH * (if (isWinterLevel) 0.465f else 0.455f)),
     )
 
     PlayfieldEffectsOverlay(
@@ -353,6 +373,7 @@ fun GameScreen(
       isOrthographicLot = uiState.isOrthographicLot,
       vipHelicopter = uiState.vipHelicopter,
       uprightMysteryGlyph = uiState.uprightMysteryGlyph,
+      useWinterSlotLayout = isWinterLevel,
       passengerSizeScale = uiState.passengerSizeScale,
       passengerHeadScale = uiState.passengerHeadScale,
       passengerWidthScale = uiState.passengerWidthScale,
@@ -400,68 +421,125 @@ fun GameScreen(
             .padding(top = (sideRowTop - (coinTouchH - coinVisualH) * 0.5f).coerceAtLeast(0.dp)),
       )
 
-      Box(
-        modifier =
-          Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = levelTop)
-            .width(levelW)
-            .height(levelH)
-            .testTag("level_banner"),
-        contentAlignment = Alignment.Center,
-      ) {
-        if (uiState.levelNumber == 1) {
+      if (uiState.levelNumber == 8 || uiState.levelNumber == 11) {
+        val hardW = hudW * 0.356f
+        val hardH = hardW * (437f / 1335f)
+        val hardTop = (levelTop - hardH * 0.20f).coerceAtLeast(safeTop + 2.dp)
+        val hardLevelLabel = "Level ${uiState.levelNumber}"
+        val hardSizeFactor = if (uiState.levelNumber >= 10) 0.34f else 0.37f
+        Box(
+          modifier =
+            Modifier
+              .align(Alignment.TopCenter)
+              .padding(top = hardTop)
+              .width(hardW)
+              .height(hardH)
+              .testTag("level_banner"),
+          contentAlignment = Alignment.Center,
+        ) {
           Image(
-            painter = painterResource(id = R.drawable.btn_hud_level),
-            contentDescription = "Level 1",
+            painter = painterResource(id = R.drawable.btn_hud_level_hard_blank),
+            contentDescription = "Hard $hardLevelLabel",
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
           )
-        } else {
-          Image(
-            painter = painterResource(id = R.drawable.btn_hud_level_blank),
-            contentDescription = "Level ${uiState.levelNumber}",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
-          )
-          val levelText = "Level ${uiState.levelNumber}"
-          val sizeFactor =
-            when {
-              uiState.levelNumber >= 100 -> 0.45f
-              uiState.levelNumber >= 10 -> 0.51f
-              else -> 0.56f
-            }
-          val levelTextStyle =
+          val hardTextStyle =
             MaterialTheme.typography.titleMedium.copy(
               fontFamily = LilitaOneFontFamily,
-              fontSize = (levelH.value * sizeFactor).coerceIn(15f, 26f).sp,
+              fontSize = (hardH.value * hardSizeFactor).coerceIn(13f, 22f).sp,
               fontWeight = FontWeight.Normal,
               letterSpacing = 0.2.sp,
             )
+          val textYOffset = hardH * 0.095f
           Text(
-            text = levelText,
-            style = levelTextStyle.copy(drawStyle = Stroke(width = 7.5f, join = StrokeJoin.Round)),
-            color = Color(0xFF020F47),
+            text = hardLevelLabel,
+            style = hardTextStyle.copy(drawStyle = Stroke(width = 7.0f, join = StrokeJoin.Round)),
+            color = Color(0xFF420202),
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.offset(y = 1.dp),
+            modifier = Modifier.offset(y = textYOffset + 1.dp),
           )
           Text(
-            text = levelText,
-            style = levelTextStyle.copy(drawStyle = Stroke(width = 6.5f, join = StrokeJoin.Round)),
-            color = Color(0xFF051C70),
+            text = hardLevelLabel,
+            style = hardTextStyle.copy(drawStyle = Stroke(width = 5.5f, join = StrokeJoin.Round)),
+            color = Color(0xFF700404),
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.offset(y = (-0.5).dp),
+            modifier = Modifier.offset(y = textYOffset),
           )
           Text(
-            text = levelText,
-            style = levelTextStyle,
+            text = hardLevelLabel,
+            style = hardTextStyle,
             color = Color.White,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.offset(y = (-0.5).dp),
+            modifier = Modifier.offset(y = textYOffset),
           )
+        }
+      } else {
+        Box(
+          modifier =
+            Modifier
+              .align(Alignment.TopCenter)
+              .padding(top = levelTop)
+              .width(levelW)
+              .height(levelH)
+              .testTag("level_banner"),
+          contentAlignment = Alignment.Center,
+        ) {
+          if (uiState.levelNumber == 1) {
+            Image(
+              painter = painterResource(id = R.drawable.btn_hud_level),
+              contentDescription = "Level 1",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.fillMaxSize(),
+            )
+          } else {
+            Image(
+              painter = painterResource(id = R.drawable.btn_hud_level_blank),
+              contentDescription = "Level ${uiState.levelNumber}",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.fillMaxSize(),
+            )
+            val levelText = "Level ${uiState.levelNumber}"
+            val sizeFactor =
+              when {
+                uiState.levelNumber >= 100 -> 0.45f
+                uiState.levelNumber >= 10 -> 0.51f
+                else -> 0.56f
+              }
+            val levelTextStyle =
+              MaterialTheme.typography.titleMedium.copy(
+                fontFamily = LilitaOneFontFamily,
+                fontSize = (levelH.value * sizeFactor).coerceIn(15f, 26f).sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.2.sp,
+              )
+            Text(
+              text = levelText,
+              style = levelTextStyle.copy(drawStyle = Stroke(width = 7.5f, join = StrokeJoin.Round)),
+              color = Color(0xFF020F47),
+              maxLines = 1,
+              softWrap = false,
+              modifier = Modifier.offset(y = 1.dp),
+            )
+            Text(
+              text = levelText,
+              style = levelTextStyle.copy(drawStyle = Stroke(width = 6.5f, join = StrokeJoin.Round)),
+              color = Color(0xFF051C70),
+              maxLines = 1,
+              softWrap = false,
+              modifier = Modifier.offset(y = (-0.5).dp),
+            )
+            Text(
+              text = levelText,
+              style = levelTextStyle,
+              color = Color.White,
+              maxLines = 1,
+              softWrap = false,
+              modifier = Modifier.offset(y = (-0.5).dp),
+            )
+          }
         }
       }
 
@@ -759,6 +837,17 @@ fun GameScreen(
       celebrationKey = uiState.levelNumber,
       modifier = Modifier.fillMaxSize(),
     )
+    HardLevelIntroOverlay(
+      visible =
+        uiState.showHardIntroOverlay &&
+          (uiState.levelNumber == 8 || uiState.levelNumber == 11) &&
+          uiState.outcome == GameOutcome.PLAYING,
+      eventId = uiState.hardIntroEventId,
+      hudW = hudW,
+      screenH = screenH,
+      modifier = Modifier.fillMaxSize().zIndex(35f),
+    )
+
     NotEnoughCoinsBannerOverlay(
       visible = uiState.showNotEnoughCoinsBanner,
       eventId = uiState.notEnoughCoinsEventId,
@@ -1483,6 +1572,52 @@ private fun AnimatedRoadBeltDashes(
     )
   }
 
+  // Level 11 cream-rimmed oval center ring normalized to the 0.3607f top road box (CLOCKWISE)
+  val level11RingCtrlNorm = remember {
+    listOf(
+      0.2029f to 0.7240f,
+      0.2500f to 0.6300f,
+      0.3200f to 0.5650f,
+      0.4100f to 0.5829f,
+      0.5000f to 0.5829f,
+      0.5900f to 0.5829f,
+      0.6800f to 0.5650f,
+      0.7500f to 0.6300f,
+      0.7981f to 0.7240f,
+      0.7500f to 0.8180f,
+      0.6800f to 0.8650f,
+      0.5900f to 0.8837f,
+      0.5000f to 0.8837f,
+      0.4100f to 0.8837f,
+      0.3200f to 0.8650f,
+      0.2500f to 0.8180f,
+    )
+  }
+
+  // Level 12 cream-rimmed pointed-eye center ring normalized to the 0.3607f top road box (CLOCKWISE)
+  val level12RingCtrlNorm = remember {
+    listOf(
+      0.2535f to 0.6780f,
+      0.2685f to 0.6100f,
+      0.3120f to 0.5580f,
+      0.3735f to 0.5218f,
+      0.4350f to 0.4840f,
+      0.5000f to 0.4641f,
+      0.5650f to 0.4840f,
+      0.6262f to 0.5223f,
+      0.6880f to 0.5580f,
+      0.7315f to 0.6100f,
+      0.7455f to 0.6780f,
+      0.7190f to 0.7520f,
+      0.6500f to 0.8220f,
+      0.5720f to 0.8730f,
+      0.5000f to 0.8953f,
+      0.4280f to 0.8730f,
+      0.3500f to 0.8220f,
+      0.2810f to 0.7520f,
+    )
+  }
+
   val pathCache = remember { RoadDashPathCache() }
 
   Canvas(modifier = modifier) {
@@ -1493,6 +1628,8 @@ private fun AnimatedRoadBeltDashes(
     if (pathCache.width != w || pathCache.height != h || pathCache.trackShape != trackShape) {
       val ring =
         when (trackShape) {
+          TrackLoopShape.LEVEL12_CREAM_EYE -> buildClosedRoadRingDashPath(level12RingCtrlNorm, w, h)
+          TrackLoopShape.LEVEL11_CREAM_OVAL -> buildClosedRoadRingDashPath(level11RingCtrlNorm, w, h)
           TrackLoopShape.LEVEL8_TRIANGLE_LOOP -> buildClosedRoadRingDashPath(level8RingCtrlNorm, w, h)
           TrackLoopShape.LEVEL7_EYE_LOOP -> buildClosedRoadRingDashPath(level7RingCtrlNorm, w, h)
           TrackLoopShape.LEVEL5_BOOT_LOOP -> buildClosedRoadRingDashPath(level5RingCtrlNorm, w, h)
@@ -1548,6 +1685,30 @@ private fun AnimatedRoadBeltDashes(
       )
 
     when (trackShape) {
+      TrackLoopShape.LEVEL12_CREAM_EYE -> {
+        drawPath(
+          path = pathCache.ringPath,
+          color = Color(0xFF495062),
+          style = Stroke(width = 7.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+          path = pathCache.ringPath,
+          color = Color(0xFFD8E0F2).copy(alpha = 0.88f),
+          style = ringDashStroke,
+        )
+      }
+      TrackLoopShape.LEVEL11_CREAM_OVAL -> {
+        drawPath(
+          path = pathCache.ringPath,
+          color = Color(0xFF424D60),
+          style = Stroke(width = 7.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+          path = pathCache.ringPath,
+          color = Color(0xFFD8E0F2).copy(alpha = 0.88f),
+          style = ringDashStroke,
+        )
+      }
       TrackLoopShape.LEVEL8_TRIANGLE_LOOP -> {
         // Mask out static dashes baked into game_road_loop_level8 center loop so only clockwise animated dashes show
         drawPath(
@@ -1740,6 +1901,110 @@ private fun buildRoadArmDashPath(
     for (i in 0 until stopIdx) {
       val (px, py) = raw[i]
       if (i == 0) moveTo(px, py) else lineTo(px, py)
+    }
+  }
+}
+
+@Composable
+private fun HardLevelIntroOverlay(
+  visible: Boolean,
+  eventId: Long,
+  hudW: Dp,
+  screenH: Dp,
+  modifier: Modifier = Modifier,
+) {
+  val popScale = remember { Animatable(0.76f) }
+  LaunchedEffect(visible, eventId) {
+    if (visible && eventId > 0L) {
+      popScale.snapTo(0.76f)
+      popScale.animateTo(
+        targetValue = 1f,
+        animationSpec =
+          spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+          ),
+      )
+    }
+  }
+
+  val infiniteTransition = rememberInfiniteTransition(label = "hard_intro_glow")
+  val glowPulse by
+    infiniteTransition.animateFloat(
+      initialValue = 0.82f,
+      targetValue = 1.12f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 540),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "hard_intro_glow_pulse",
+    )
+
+  AnimatedVisibility(
+    visible = visible,
+    enter = fadeIn(animationSpec = tween(durationMillis = 260)),
+    exit = fadeOut(animationSpec = tween(durationMillis = 420)),
+    modifier = modifier,
+  ) {
+    val badgeW = hudW * 0.78f
+    val badgeH = badgeW / (1662f / 719f)
+    val badgeTop = screenH * 0.340f
+
+    Box(modifier = Modifier.fillMaxSize().testTag("hard_level_intro_overlay")) {
+      // Soft warm reddish-amber ambient lighting + radial crimson glow matching the Level 8 HARD intro reference
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val glowCenter = Offset(w * 0.5f, (badgeTop + badgeH * 0.55f).toPx())
+        val outerRadius = maxOf(w, h) * 0.72f
+
+        // Base warm reddish atmospheric tint across the screen
+        drawRect(color = Color(0xFF9C1606).copy(alpha = 0.28f))
+
+        // Subtle outer warm crimson edge vignette
+        drawRect(
+          brush =
+            Brush.radialGradient(
+              0.00f to Color.Transparent,
+              0.52f to Color(0xFF8C0D02).copy(alpha = 0.16f),
+              1.00f to Color(0xFF4F0501).copy(alpha = 0.42f),
+              center = glowCenter,
+              radius = outerRadius,
+            )
+        )
+
+        // Pulsing soft reddish-orange ambient lighting behind the devil icon & HARD ribbon
+        drawCircle(
+          brush =
+            Brush.radialGradient(
+              0.00f to Color(0xFFFF4D1C).copy(alpha = 0.42f * glowPulse.coerceAtMost(1.0f)),
+              0.38f to Color(0xFFE0220A).copy(alpha = 0.28f * glowPulse.coerceAtMost(1.0f)),
+              0.72f to Color(0xFFAD1404).copy(alpha = 0.12f),
+              1.00f to Color.Transparent,
+              center = glowCenter,
+              radius = w * 0.62f * glowPulse,
+            ),
+          radius = w * 0.62f * glowPulse,
+          center = glowCenter,
+        )
+      }
+
+      Image(
+        painter = painterResource(id = R.drawable.banner_level_hard_intro),
+        contentDescription = "Hard Level",
+        contentScale = ContentScale.Fit,
+        modifier =
+          Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = badgeTop)
+            .size(width = badgeW, height = badgeH)
+            .graphicsLayer {
+              scaleX = popScale.value
+              scaleY = popScale.value
+            }
+            .testTag("hard_level_intro_badge"),
+      )
     }
   }
 }
