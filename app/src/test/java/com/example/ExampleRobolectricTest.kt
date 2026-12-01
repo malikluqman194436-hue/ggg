@@ -311,4 +311,53 @@ class ExampleRobolectricTest {
       vmResumed.uiState.value.vehicles.count { it.stage == VehicleStage.IN_LOT } < initialLotCount,
     )
   }
+
+  @Test
+  fun `revive unlocks one plus slot and streams matching passengers into all parked buses`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val vm = GameViewModel(app)
+    vm.updateLaneViewport(411f, 915f)
+    vm.startLevel(3)
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+    // Dispatch up to 4 clear buses into the 4 free bays
+    repeat(4) {
+      val s = vm.uiState.value
+      val clear =
+        s.vehicles.firstOrNull { v ->
+          v.stage == VehicleStage.IN_LOT &&
+            CollisionEngine.checkPath(v, s.vehicles.filter { it.stage == VehicleStage.IN_LOT }, s.gridCols, s.gridRows).isClear
+        }
+      if (clear != null) {
+        vm.onLotTap(clear.x, clear.y)
+      }
+    }
+    repeat(160) { vm.onFrame(1f / 60f) }
+
+    val beforeState = vm.uiState.value
+    val lockedPlusBefore = beforeState.slots.count { it.kind == com.example.game.SlotKind.LOCKED && !it.unlocked }
+    val parkedBeforeIds = beforeState.vehicles.filter { it.stage == VehicleStage.PARKED }.map { it.id }.toSet()
+    assertTrue("Expected at least 1 parked bus before revive", parkedBeforeIds.isNotEmpty())
+    assertTrue("Expected locked + slots before revive", lockedPlusBefore > 0)
+
+    // Without enough coins, coin revive triggers Not Enough Coins banner
+    if (beforeState.coins < 2000) {
+      val prevEventId = beforeState.notEnoughCoinsEventId
+      vm.reviveOnLose()
+      assertTrue(vm.uiState.value.showNotEnoughCoinsBanner)
+      assertTrue(vm.uiState.value.notEnoughCoinsEventId > prevEventId)
+    }
+
+    // Revive with Get (free) unlocks one '+' slot and launches passenger streams for all parked buses
+    vm.reviveFreeOnLose()
+    val lockedPlusAfter = vm.uiState.value.slots.count { it.kind == com.example.game.SlotKind.LOCKED && !it.unlocked }
+    assertEquals("Exactly one '+' slot should unlock", lockedPlusBefore - 1, lockedPlusAfter)
+    assertFalse("VIP slot 0 must stay locked on '+' slot revive", vm.uiState.value.slots[0].unlocked)
+
+    // Advance frames so passengers fly into all parked buses and those buses depart
+    repeat(240) { vm.onFrame(1f / 60f) }
+    val afterState = vm.uiState.value
+    val stillParkedOrig = afterState.vehicles.count { it.id in parkedBeforeIds && it.stage == VehicleStage.PARKED }
+    assertEquals("All parked buses from revive should have filled and departed", 0, stillParkedOrig)
+  }
 }

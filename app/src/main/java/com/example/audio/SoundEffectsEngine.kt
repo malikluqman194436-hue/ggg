@@ -66,13 +66,14 @@ class SoundEffectsEngine(context: Context) {
       null
     }
 
-  private val buttonClickId = loadRaw(context, R.raw.sfx_button_click)
+  private val buttonClickId = loadRaw(context, R.raw.sfx_bus_tap)
   private val pauseClickId = buttonClickId
   private val busTapId = loadRaw(context, R.raw.sfx_bus_tap)
   private val passengerPopId = loadRaw(context, R.raw.sfx_passenger_sit)
   private val busFullId = loadRaw(context, R.raw.sfx_bus_full)
-  private val busDepartId = loadRaw(context, R.raw.sfx_bus_depart)
+  private val busDepartId = loadRaw(context, R.raw.sfx_bus_full)
   private val busCollisionId = loadRaw(context, R.raw.sfx_bus_collision)
+  private val takBumpId = busCollisionId
   private val levelWinId = loadRaw(context, R.raw.sfx_level_win)
   private val levelApplauseId = loadRaw(context, R.raw.sfx_level_applause)
   private val unlockId = busFullId
@@ -168,6 +169,11 @@ class SoundEffectsEngine(context: Context) {
 
   fun playBonk() {
     playSample(busCollisionId, volume = 1.0f)
+    vibrate(55L)
+  }
+
+  fun playTakBump() {
+    playSample(takBumpId, volume = 1.0f, priority = 2)
     vibrate(55L)
   }
 

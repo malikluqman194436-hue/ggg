@@ -120,11 +120,27 @@ object CollisionEngine {
     othersInLot: List<VehicleEntity>,
     gridCols: Int,
     gridRows: Int,
+    tunnels: List<TunnelState> = emptyList(),
   ): SweepResult {
     val step = 0.08f
     val maxDist = max(gridCols, gridRows).toFloat() + vehicle.lengthInCells + 2.0f
     var dist = step
     var lastClearDist = 0f
+    val activeIndoorTunnelBoxes =
+      tunnels.mapNotNull { t ->
+        if (t.portalX != null && t.portalY != null && t.queue.isNotEmpty()) {
+          OrientedBox(
+            cx = t.portalX,
+            cy = t.portalY,
+            halfL = 0.65f,
+            halfW = 0.55f,
+            cosA = 1f,
+            sinA = 0f,
+          )
+        } else {
+          null
+        }
+      }
 
     while (dist <= maxDist) {
       val nx = vehicle.x + vehicle.effectiveDx * dist
@@ -134,10 +150,51 @@ object CollisionEngine {
       for (other in othersInLot) {
         if (other.id == vehicle.id) continue
         if (overlaps(sweptBox, boxForVehicle(other))) {
+          var lo = lastClearDist
+          var hi = dist
+          val otherBox = boxForVehicle(other)
+          repeat(6) {
+            val mid = (lo + hi) * 0.5f
+            val midBox = boxForVehicle(
+              vehicle,
+              vehicle.x + vehicle.effectiveDx * mid,
+              vehicle.y + vehicle.effectiveDy * mid,
+            )
+            if (overlaps(midBox, otherBox)) {
+              hi = mid
+            } else {
+              lo = mid
+            }
+          }
           return SweepResult(
             isClear = false,
             blockerId = other.id,
-            freeDistance = lastClearDist.coerceAtLeast(0.08f),
+            freeDistance = lo,
+          )
+        }
+      }
+
+      for (tBox in activeIndoorTunnelBoxes) {
+        if (overlaps(sweptBox, tBox)) {
+          var lo = lastClearDist
+          var hi = dist
+          repeat(6) {
+            val mid = (lo + hi) * 0.5f
+            val midBox = boxForVehicle(
+              vehicle,
+              vehicle.x + vehicle.effectiveDx * mid,
+              vehicle.y + vehicle.effectiveDy * mid,
+            )
+            if (overlaps(midBox, tBox)) {
+              hi = mid
+            } else {
+              lo = mid
+            }
+          }
+          return SweepResult(
+            isClear = false,
+            blockerId = null,
+            freeDistance = lo,
           )
         }
       }
@@ -166,7 +223,7 @@ object CollisionEngine {
     gridCols: Int,
     gridRows: Int,
   ): Boolean {
-    if (tunnels.all { it.queue.isEmpty() } && lotVehicles.size <= 60) {
+    if (tunnels.all { it.queue.isEmpty() } && lotVehicles.size <= 64) {
       return solveLotDfs(lotVehicles, gridCols, gridRows)
     }
     return solveWithTunnelsDfs(
@@ -254,11 +311,12 @@ object CollisionEngine {
       for ((tunnel, q) in curQueues) {
         if (q.isEmpty()) continue
         val nextSpec = q.first()
-        val length = vehicleLengthForCapacity(nextSpec.capacity)
+        val length = nextSpec.lengthOverrideCells ?: vehicleLengthForCapacity(nextSpec.capacity)
         val spawnX =
-          if (tunnel.side == TunnelSide.LEFT) length * 0.5f + 0.12f
-          else gridCols - length * 0.5f - 0.12f
-        val spawnY = tunnel.row + 0.5f
+          tunnel.spawnX
+            ?: if (tunnel.side == TunnelSide.LEFT) length * 0.5f + 0.12f
+            else gridCols - length * 0.5f - 0.12f
+        val spawnY = tunnel.spawnY ?: (tunnel.row + 0.5f)
         val candidate =
           VehicleEntity(
             id = synthId,
@@ -267,6 +325,8 @@ object CollisionEngine {
             capacity = nextSpec.capacity,
             x = spawnX,
             y = spawnY,
+            lengthOverrideCells = nextSpec.lengthOverrideCells,
+            widthOverrideCells = nextSpec.widthOverrideCells,
           )
         val candidateBox = boxForVehicle(candidate)
         if (curActive.none { overlaps(candidateBox, boxForVehicle(it)) }) {
@@ -279,9 +339,16 @@ object CollisionEngine {
     } while (spawned)
 
     if (curActive.isEmpty() && curQueues.all { it.second.isEmpty() }) return true
+    if (curQueues.all { it.second.isEmpty() } && curActive.size <= 64) {
+      return solveLotDfs(curActive, gridCols, gridRows)
+    }
     if (stepsRemaining <= 0) return false
 
-    val clearCandidates = curActive.filter { checkPath(it, curActive, gridCols, gridRows).isClear }
+    val activeTunnels =
+      curQueues.mapNotNull { (t, q) ->
+        if (t.portalX != null && q.isNotEmpty()) t.copy(queue = q) else null
+      }
+    val clearCandidates = curActive.filter { checkPath(it, curActive, gridCols, gridRows, activeTunnels).isClear }
     if (clearCandidates.isEmpty()) return false
 
     for (candidate in clearCandidates.take(4)) {

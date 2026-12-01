@@ -284,4 +284,79 @@ class ExampleUnitTest {
     val progress = com.example.data.PlayerProgress()
     assertEquals(1, progress.currentLevel)
   }
+
+  @Test
+  fun level9_exactLayoutTunnelsAndSolvability() {
+    val def = LevelRepository.getLevel(9)
+    assertEquals(12, def.gridCols)
+    assertEquals(14, def.gridRows)
+    assertEquals(48, def.vehicles.size)
+    assertEquals(2, def.tunnels.size)
+    assertEquals(4, def.tunnels.sumOf { it.queue.size })
+
+    val entities =
+      def.vehicles.mapIndexed { idx, spec ->
+        VehicleEntity(
+          id = idx + 1,
+          color = spec.color,
+          direction = spec.direction,
+          capacity = spec.capacity,
+          x = spec.x,
+          y = spec.y,
+          customAngleDeg = spec.customAngleDeg,
+          isMystery = spec.isMystery,
+          lengthOverrideCells = spec.lengthOverrideCells,
+          widthOverrideCells = spec.widthOverrideCells,
+        )
+      }
+
+    for (i in entities.indices) {
+      val boxA = CollisionEngine.boxForVehicle(entities[i])
+      for (j in i + 1 until entities.size) {
+        val boxB = CollisionEngine.boxForVehicle(entities[j])
+        assertFalse(
+          "Level 9 buses ${i + 1} (${entities[i].color}, x=${entities[i].x}, y=${entities[i].y}) and ${j + 1} (${entities[j].color}, x=${entities[j].x}, y=${entities[j].y}) overlap",
+          CollisionEngine.overlaps(boxA, boxB),
+        )
+      }
+    }
+
+    val totalSeats = def.vehicles.sumOf { it.capacity } + def.tunnels.sumOf { t -> t.queue.sumOf { it.capacity } }
+    assertEquals(1488, totalSeats)
+    assertEquals(totalSeats, def.passengerSequence.size)
+
+    val mouthBuses = def.vehicles.filter { (it.x == 1.23f && it.y == 7.88f) || (it.x == 5.84f && it.y == 11.78f) }
+    assertEquals(2, mouthBuses.size)
+    assertTrue("All tunnel mouth buses must be 4-passenger-per-row (capacity 40)", mouthBuses.all { it.capacity == 40 })
+    assertTrue(
+      "All queued tunnel buses must be 4-passenger-per-row (capacity 40)",
+      def.tunnels.flatMap { it.queue }.all { it.capacity == 40 },
+    )
+
+    val expectedByColor =
+      (def.vehicles.map { it.color to it.capacity } +
+        def.tunnels.flatMap { t -> t.queue.map { it.color to it.capacity } })
+        .groupBy({ it.first }, { it.second })
+        .mapValues { it.value.sum() }
+    val actualByColor = def.passengerSequence.groupingBy { it }.eachCount()
+    assertEquals(expectedByColor, actualByColor)
+
+    val tunnelStates =
+      def.tunnels.mapIndexed { idx, t ->
+        com.example.game.TunnelState(
+          id = 1000 + idx,
+          side = t.side,
+          row = t.row,
+          queue = t.queue,
+          portalX = t.portalX,
+          portalY = t.portalY,
+          spawnX = t.spawnX,
+          spawnY = t.spawnY,
+        )
+      }
+    assertTrue(
+      "Level 9 must be solvable with indoor tunnels",
+      CollisionEngine.canClearAll(entities, tunnelStates, def.gridCols, def.gridRows),
+    )
+  }
 }

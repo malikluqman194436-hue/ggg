@@ -113,6 +113,8 @@ class MainActivity : ComponentActivity() {
             HomeScreen(
               progress = progress,
               shopNotice = uiState.shopNotice,
+              showNotEnoughCoins = uiState.showNotEnoughCoinsBanner,
+              notEnoughCoinsEventId = uiState.notEnoughCoinsEventId,
               onPlayLevel = { level ->
                 if (pendingTransitionTarget == null) {
                   gameViewModel.soundEngine.playClick()

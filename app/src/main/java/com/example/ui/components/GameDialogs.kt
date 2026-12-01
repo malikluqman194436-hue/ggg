@@ -1161,6 +1161,193 @@ fun RemoveUnlockedDialog(
 }
 
 @Composable
+fun TunnelUnlockedDialog(
+  onDismiss: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  BackHandler { onDismiss() }
+
+  val cardPopScale = remember { Animatable(0.84f) }
+  LaunchedEffect(Unit) {
+    cardPopScale.animateTo(
+      targetValue = 1f,
+      animationSpec = spring(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+      ),
+    )
+  }
+
+  val backdropInteraction = remember { MutableInteractionSource() }
+  val cardInteraction = remember { MutableInteractionSource() }
+  val continueInteraction = remember { MutableInteractionSource() }
+  val continuePressed by continueInteraction.collectIsPressedAsState()
+  val continueScale by animateFloatAsState(
+    if (continuePressed) 0.92f else 1f,
+    spring(),
+    label = "tunnel_continue_scale",
+  )
+
+  BoxWithConstraints(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .background(Color.Black.copy(alpha = 0.85f))
+        .clickable(
+          interactionSource = backdropInteraction,
+          indication = null,
+          onClick = {},
+        )
+        .windowInsetsPadding(WindowInsets.statusBars)
+        .windowInsetsPadding(WindowInsets.displayCutout)
+        .windowInsetsPadding(WindowInsets.navigationBars)
+        .testTag("tunnel_unlocked_dim_backdrop"),
+    contentAlignment = Alignment.Center,
+  ) {
+    val cardAspect = 408f / 612f
+    val targetCardW = minOf(maxWidth * 0.88f, 385.dp, (maxHeight * 0.88f) * cardAspect)
+    BoxWithConstraints(
+      modifier =
+        Modifier
+          .offset(y = -(maxHeight * 0.014f))
+          .width(targetCardW)
+          .aspectRatio(cardAspect)
+          .scale(cardPopScale.value)
+          .clickable(
+            interactionSource = cardInteraction,
+            indication = null,
+            onClick = {},
+          )
+          .testTag("tunnel_unlocked_dialog"),
+    ) {
+      val cardW = maxWidth
+      val cardH = maxHeight
+
+      // 1. Red starburst Tunnel UNLOCKED! panel (includes ribbon, title, tunnel & red bus artwork)
+      Image(
+        painter = painterResource(id = R.drawable.popup_tunnel_unlocked),
+        contentDescription = stringResource(R.string.tunnel_unlocked_card_desc),
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxSize(),
+      )
+
+      // 2. Lower open red area: centered 3-line description above glossy green CONTINUE button
+      val descText = stringResource(R.string.tunnel_unlocked_desc)
+      val descStyle =
+        MaterialTheme.typography.titleMedium.copy(
+          fontFamily = LilitaOneFontFamily,
+          fontSize = (cardW.value * 0.041f).coerceIn(11.5f, 15.5f).sp,
+          lineHeight = (cardW.value * 0.048f).coerceIn(13.5f, 18f).sp,
+          fontWeight = FontWeight.Normal,
+          textAlign = TextAlign.Center,
+        )
+
+      val continueBtnW = cardW * 0.52f
+      val continueBtnH = continueBtnW * (299f / 834f)
+      val continueTouchH = maxOf(continueBtnH, 48.dp)
+
+      Column(
+        modifier =
+          Modifier
+            .align(Alignment.TopCenter)
+            .offset(y = cardH * 0.704f)
+            .fillMaxWidth()
+            .heightIn(min = cardH * 0.232f)
+            .padding(horizontal = cardW * 0.075f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(cardH * 0.012f, Alignment.CenterVertically),
+      ) {
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .testTag("tunnel_unlocked_description"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = descText,
+            style = descStyle.copy(drawStyle = Stroke(width = 5.6f, join = StrokeJoin.Round)),
+            color = Color(0xFF1E0205),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.offset(y = 1.5.dp),
+          )
+          Text(
+            text = descText,
+            style = descStyle.copy(drawStyle = Stroke(width = 4.8f, join = StrokeJoin.Round)),
+            color = Color(0xFF141824),
+            textAlign = TextAlign.Center,
+          )
+          Text(
+            text = descText,
+            style = descStyle,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+          )
+        }
+
+        Box(
+          modifier =
+            Modifier
+              .size(width = maxOf(continueBtnW, 48.dp), height = continueTouchH)
+              .scale(continueScale)
+              .clickable(
+                interactionSource = continueInteraction,
+                indication = null,
+                onClick = onDismiss,
+              )
+              .testTag("tunnel_unlocked_continue_button"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Box(
+            modifier = Modifier.size(width = continueBtnW, height = continueBtnH),
+            contentAlignment = Alignment.Center,
+          ) {
+            Image(
+              painter = painterResource(id = R.drawable.btn_tunnel_continue_green),
+              contentDescription = stringResource(R.string.tunnel_unlocked_continue_button),
+              contentScale = ContentScale.FillBounds,
+              modifier = Modifier.fillMaxSize(),
+            )
+            val continueLabel = stringResource(R.string.tunnel_unlocked_continue_button)
+            val continueTextStyle =
+              MaterialTheme.typography.titleLarge.copy(
+                fontFamily = LilitaOneFontFamily,
+                fontSize = (continueBtnH.value * 0.42f).coerceIn(17f, 27f).sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.8.sp,
+              )
+            Box(
+              modifier = Modifier.fillMaxSize().padding(bottom = continueBtnH * 0.04f),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = continueLabel,
+                style = continueTextStyle.copy(drawStyle = Stroke(width = 7.0f, join = StrokeJoin.Round)),
+                color = Color(0xFF0A4D18),
+                maxLines = 1,
+                modifier = Modifier.offset(y = 1.5.dp),
+              )
+              Text(
+                text = continueLabel,
+                style = continueTextStyle.copy(drawStyle = Stroke(width = 6.2f, join = StrokeJoin.Round)),
+                color = Color(0xFF0F5E1D),
+                maxLines = 1,
+              )
+              Text(
+                text = continueLabel,
+                style = continueTextStyle,
+                color = Color.White,
+                maxLines = 1,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 fun WinLevelDialog(
   levelNumber: Int,
   @Suppress("UNUSED_PARAMETER") stars: Int,
@@ -1542,6 +1729,8 @@ fun LoseLevelDialog(
   levelNumber: Int = 1,
   @Suppress("UNUSED_PARAMETER") coins: Int,
   notice: String?,
+  showNotEnoughCoins: Boolean = false,
+  notEnoughCoinsEventId: Long = 0L,
   onRetry: () -> Unit,
   onRevive: () -> Unit,
   onReviveFree: () -> Unit = onRevive,
@@ -1891,6 +2080,12 @@ fun LoseLevelDialog(
         }
       }
     }
+
+    NotEnoughCoinsBannerOverlay(
+      visible = showNotEnoughCoins,
+      eventId = notEnoughCoinsEventId,
+      modifier = Modifier.align(Alignment.Center),
+    )
   }
 }
 
@@ -3868,10 +4063,80 @@ private fun HelpStepRow(step: String, title: String, desc: String) {
 }
 
 @Composable
+fun NotEnoughCoinsBannerOverlay(
+  visible: Boolean,
+  eventId: Long = 0L,
+  modifier: Modifier = Modifier,
+) {
+  val pulseScale = remember { Animatable(1f) }
+  LaunchedEffect(visible, eventId) {
+    if (visible && eventId > 0L) {
+      pulseScale.snapTo(0.88f)
+      pulseScale.animateTo(
+        targetValue = 1f,
+        animationSpec =
+          spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+          ),
+      )
+    }
+  }
+
+  AnimatedVisibility(
+    visible = visible,
+    enter =
+      fadeIn(animationSpec = tween(140)) +
+        scaleIn(
+          initialScale = 0.88f,
+          animationSpec =
+            spring(
+              dampingRatio = Spring.DampingRatioMediumBouncy,
+              stiffness = Spring.StiffnessMedium,
+            ),
+        ),
+    exit = fadeOut(animationSpec = tween(240)),
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .height(98.dp)
+          .background(
+            Brush.verticalGradient(
+              0.00f to Color.Transparent,
+              0.22f to Color.Black.copy(alpha = 0.44f),
+              0.50f to Color.Black.copy(alpha = 0.62f),
+              0.78f to Color.Black.copy(alpha = 0.44f),
+              1.00f to Color.Transparent,
+            ),
+          )
+          .testTag("not_enough_coins_overlay"),
+      contentAlignment = Alignment.Center,
+    ) {
+      Image(
+        painter = painterResource(id = R.drawable.banner_not_enough_coins),
+        contentDescription = stringResource(R.string.not_enough_coins_desc),
+        contentScale = ContentScale.Fit,
+        modifier =
+          Modifier
+            .fillMaxWidth(0.78f)
+            .widthIn(max = 310.dp)
+            .scale(pulseScale.value)
+            .testTag("not_enough_coins_banner"),
+      )
+    }
+  }
+}
+
+@Composable
 fun BoosterPurchaseDialog(
   booster: BoosterType,
   coins: Int,
   @Suppress("UNUSED_PARAMETER") notice: String? = null,
+  showNotEnoughCoins: Boolean = false,
+  notEnoughCoinsEventId: Long = 0L,
   onGetFree: () -> Unit,
   onBuy: () -> Unit,
   onDismiss: () -> Unit,
@@ -3880,8 +4145,29 @@ fun BoosterPurchaseDialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
+    val backdropInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+    Box(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .clickable(
+            interactionSource = backdropInteraction,
+            indication = null,
+            onClick = onDismiss,
+          ),
+      contentAlignment = Alignment.Center,
+    ) {
     Column(
-      modifier = Modifier.widthIn(max = 350.dp).fillMaxWidth(0.86f),
+      modifier =
+        Modifier
+          .widthIn(max = 350.dp)
+          .fillMaxWidth(0.86f)
+          .clickable(
+            interactionSource = cardInteraction,
+            indication = null,
+            onClick = {},
+          ),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       if (booster == BoosterType.BOARD) {
@@ -4278,7 +4564,10 @@ fun BoosterPurchaseDialog(
               modifier =
                 Modifier
                   .fillMaxSize()
-                  .padding(horizontal = panelW * 0.05f, vertical = panelH * 0.07f),
+                  .padding(
+                    horizontal = panelW * (if (isRefresh) 0.05f else 0.03f),
+                    vertical = panelH * (if (isRefresh) 0.07f else 0.055f),
+                  ),
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.SpaceEvenly,
             ) {
@@ -4288,7 +4577,7 @@ fun BoosterPurchaseDialog(
                 contentScale = ContentScale.Fit,
                 modifier =
                   Modifier
-                    .width(cardW * 0.40f)
+                    .width(cardW * (if (isRefresh) 0.40f else 0.38f))
                     .aspectRatio(iconAspect),
               )
 
@@ -4297,14 +4586,21 @@ fun BoosterPurchaseDialog(
                 style =
                   MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = FredokaFontFamily,
-                    fontSize = (cardW.value * 0.054f).coerceIn(15f, 20f).sp,
+                    fontSize =
+                      if (isRefresh) (cardW.value * 0.054f).coerceIn(15f, 20f).sp
+                      else (cardW.value * 0.047f).coerceIn(13f, 17f).sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = (cardW.value * 0.064f).coerceIn(18f, 24f).sp,
+                    lineHeight =
+                      if (isRefresh) (cardW.value * 0.064f).coerceIn(18f, 24f).sp
+                      else (cardW.value * 0.058f).coerceIn(16f, 21f).sp,
                   ),
                 color = Color(0xFF5D3A1A),
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = panelW * 0.03f),
+                maxLines = if (isRefresh) 1 else 2,
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = panelW * (if (isRefresh) 0.03f else 0.02f)),
               )
             }
           }
@@ -4518,6 +4814,13 @@ fun BoosterPurchaseDialog(
         }
       }
     }
+
+    NotEnoughCoinsBannerOverlay(
+      visible = showNotEnoughCoins,
+      eventId = notEnoughCoinsEventId,
+      modifier = Modifier.align(Alignment.Center),
+    )
+    }
   }
 }
 
@@ -4643,6 +4946,8 @@ fun ShopDialog(
   @Suppress("UNUSED_PARAMETER") refreshCount: Int,
   @Suppress("UNUSED_PARAMETER") vipCount: Int,
   @Suppress("UNUSED_PARAMETER") notice: String?,
+  showNotEnoughCoins: Boolean = false,
+  notEnoughCoinsEventId: Long = 0L,
   @Suppress("UNUSED_PARAMETER") onBuyBooster: (BoosterType) -> Unit,
   onClaimFreeCoins: () -> Unit,
   onDismiss: () -> Unit,
@@ -4651,7 +4956,8 @@ fun ShopDialog(
   val backdropInteraction = remember { MutableInteractionSource() }
   val playButtonClick = LocalPlayButtonClick.current
 
-  Column(
+  Box(modifier = Modifier.fillMaxSize()) {
+    Column(
     modifier =
       Modifier
         .fillMaxSize()
@@ -8324,6 +8630,12 @@ fun ShopDialog(
         }
       }
     }
+    }
+    NotEnoughCoinsBannerOverlay(
+      visible = showNotEnoughCoins,
+      eventId = notEnoughCoinsEventId,
+      modifier = Modifier.align(Alignment.Center),
+    )
   }
 }
 
